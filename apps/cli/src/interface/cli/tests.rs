@@ -61,23 +61,27 @@ fn repo_check_reports_missing_path_and_hook() {
 fn config_set_validates_harness_and_model() {
     let base = std::env::temp_dir().join(format!("factory-config-set-{}", std::process::id()));
     let config = base.join("config.json");
-    let t3_home = base.join("t3");
+    let orca_script = base.join("orca");
     let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(t3_home.join("caches")).unwrap();
+    std::fs::create_dir_all(&base).unwrap();
     std::fs::write(
-        t3_home.join("caches/opencode.json"),
-        r#"{"instanceId":"opencode","driver":"opencode","installed":true,"status":"ready",
-            "models":[{"slug":"openai/gpt-6"},{"slug":"opencode-go/beam-free"}]}"#,
+        &orca_script,
+        r#"#!/bin/sh
+echo '{\"ok\":true,\"result\":{\"agents\":[{\"id\":\"opencode\",\"name\":\"OpenCode\",\"default\":false}]}}'
+"#,
     )
     .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&orca_script, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     unsafe { std::env::set_var("ISSUE_FACTORY_CONFIG_FILE", &config) };
-    unsafe { std::env::set_var("T3CODE_HOME", &t3_home) };
+    unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", &orca_script) };
 
-    // Unknown harness is rejected while T3 has probed its catalog.
+    // Unknown harness is rejected while Orca has probed its agents.
     config_set("harness", "nope", true).unwrap();
     config_set("harness", "opencode", true).unwrap();
     // Model is validated against that harness only.
+    // Orca does not enumerate models, so model values are accepted as given.
     config_set("model", "sonnet-4", true).unwrap();
     config_set("model", "openai/gpt-6", true).unwrap();
 
@@ -87,7 +91,7 @@ fn config_set_validates_harness_and_model() {
     assert_eq!(saved.defaults.model, "openai/gpt-6");
 
     unsafe { std::env::remove_var("ISSUE_FACTORY_CONFIG_FILE") };
-    unsafe { std::env::remove_var("T3CODE_HOME") };
+    unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
     let _ = std::fs::remove_dir_all(base);
 }
 

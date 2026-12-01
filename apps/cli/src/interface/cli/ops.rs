@@ -739,10 +739,10 @@ pub fn agent_check(
     // resolve harness/model like agent run: env overrides then args
     let mut harness = match std::env::var("ISSUE_FACTORY_HARNESS") {
         Ok(v) => v,
-        Err(_) => crate::t3::resolve_harness(&defaults.harness),
+        Err(_) => crate::orca::resolve_harness(&defaults.harness),
     };
     if let Some(h) = harness_override {
-        harness = crate::t3::resolve_harness(h);
+        harness = crate::orca::resolve_harness(h);
     }
     let mut model = std::env::var("ISSUE_FACTORY_MODEL").unwrap_or_else(|_| defaults.model.clone());
     if let Some(m) = model_override {
@@ -801,8 +801,8 @@ pub fn agent_check(
     }
 
     // harness availability
-    let installed = crate::t3::harnesses();
-    let h = crate::t3::harness(&harness);
+    let installed = crate::orca::harnesses();
+    let h = crate::orca::harness(&harness);
     if h.is_some() {
         checks.push(Check {
             id: "harness_available",

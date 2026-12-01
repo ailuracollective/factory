@@ -117,7 +117,7 @@ mod lifecycle_tests {
 
         let t3_fail = write_script("t3_fail.sh", "#!/bin/sh\nexit 1\n");
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", t3_fail.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", t3_fail.to_str().unwrap()) };
 
         let state = AppState {
             config: Arc::new(make_config(&tmp)),
@@ -138,7 +138,7 @@ mod lifecycle_tests {
             "#!/bin/sh\necho '{\"threadId\":\"thread-123\"}'\n",
         );
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", t3_ok.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", t3_ok.to_str().unwrap()) };
 
         let r2 = handle_payload(state.clone(), "issues".to_string(), payload).await;
         assert!(r2.starts_with("launched"), "{}", r2);
@@ -149,7 +149,7 @@ mod lifecycle_tests {
         assert_eq!(rec.thread_id.as_deref(), Some("thread-123"));
 
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         // FIXME: Audit that the environment access only happens in single-threaded code.
         unsafe { std::env::remove_var("ISSUE_FACTORY_STATE_FILE") };
     }
@@ -172,7 +172,7 @@ mod lifecycle_tests {
             "#!/bin/sh\necho '{\"threadId\":\"thread-dup\"}'\n",
         );
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", t3_ok.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", t3_ok.to_str().unwrap()) };
 
         let state = AppState {
             config: Arc::new(make_config(&tmp)),
@@ -190,7 +190,7 @@ mod lifecycle_tests {
         assert!(r2.contains("already"), "{}", r2);
 
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         // FIXME: Audit that the environment access only happens in single-threaded code.
         unsafe { std::env::remove_var("ISSUE_FACTORY_STATE_FILE") };
     }
@@ -213,7 +213,7 @@ mod lifecycle_tests {
             "#!/bin/sh\nsleep 1\necho '{\"threadId\":\"thread-conc\"}'\n",
         );
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", t3_slow.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", t3_slow.to_str().unwrap()) };
 
         let state = AppState {
             config: Arc::new(make_config(&tmp)),
@@ -243,7 +243,7 @@ mod lifecycle_tests {
         );
 
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         // FIXME: Audit that the environment access only happens in single-threaded code.
         unsafe { std::env::remove_var("ISSUE_FACTORY_STATE_FILE") };
     }
@@ -298,7 +298,7 @@ mod lifecycle_tests {
             "#!/bin/sh\necho '{\"threadId\":\"thread-mention-wh\"}'\n",
         );
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", t3_ok.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", t3_ok.to_str().unwrap()) };
 
         let mut config = make_config(&tmp);
         config.mentions.enabled = true;
@@ -327,7 +327,7 @@ mod lifecycle_tests {
         assert!(r.starts_with("mention launched"), "{}", r);
 
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         // FIXME: Audit that the environment access only happens in single-threaded code.
         unsafe { std::env::remove_var("ISSUE_FACTORY_STATE_FILE") };
     }

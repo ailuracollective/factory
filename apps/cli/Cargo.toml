@@ -2,7 +2,7 @@
 name = "cli"
 version = "0.1.0"
 edition.workspace = true
-description = "AI Factory: listens to GitHub issues and launches T3 Code agents to resolve them."
+description = "AI Factory: listens to GitHub issues and launches Orca agents to resolve them."
 license.workspace = true
 
 [[bin]]

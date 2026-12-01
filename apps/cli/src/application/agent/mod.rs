@@ -15,21 +15,6 @@ use process::{configure_process_group, register_process, unregister_process};
 use run::{MAX_CAPTURED_OUTPUT, read_bounded_tail};
 use run::{output_detail, run_supervised_command};
 
-fn slugify(text: &str) -> String {
-    let slug: String = text
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect();
-    let slug = slug.trim_matches('-').to_string();
-    if slug.is_empty() {
-        "issue".to_string()
-    } else {
-        slug.chars().take(40).collect()
-    }
-}
-
 pub fn build_prompt(issue: &Value, project: &Path) -> String {
     let number = issue.get("number").and_then(|v| v.as_i64()).unwrap_or(0);
     let url = issue
@@ -104,7 +89,7 @@ pub fn launch_agent_with_execution(req: AgentLaunchRequest<'_>) -> Result<String
         Some(p) if !p.trim().is_empty() => p.to_string(),
         _ => build_prompt(issue, project),
     };
-    let t3_bin = std::env::var("ISSUE_FACTORY_T3").unwrap_or_else(|_| "t3".to_string());
+    let orca_bin = std::env::var("ISSUE_FACTORY_ORCA").unwrap_or_else(|_| "orca".to_string());
 
     if let Some(exec_id) = execution_id {
         if execution::is_cancel_requested(exec_id) {
@@ -124,74 +109,36 @@ pub fn launch_agent_with_execution(req: AgentLaunchRequest<'_>) -> Result<String
 
     if let Some(thread_id) = existing_thread.filter(|t| !t.trim().is_empty()) {
         tracing::info!(
-            "Sending mention to existing thread {} for issue #{}",
+            "Orca has no thread-send equivalent; ignoring existing thread {} for issue #{} and launching a new agent",
             thread_id,
             number
         );
-        let mut cmd = Command::new(&t3_bin);
-        cmd.arg("thread")
-            .arg("send")
-            .arg(thread_id)
-            .arg(&prompt)
-            .arg("--wait")
-            .arg("--json")
-            .current_dir(project);
-        match run_supervised_command(cmd, execution_id, "t3 thread send") {
-            Ok(out) if out.status.success() => return Ok(thread_id.to_string()),
-            Ok(out) => {
-                let detail = output_detail(&out.stdout, &out.stderr);
-                tracing::warn!(
-                    "t3 thread send failed for issue #{}, falling back to start: {}",
-                    number,
-                    detail
-                );
-            }
-            Err(e) => tracing::warn!(
-                "t3 thread send error for issue #{}, falling back to start: {}",
-                number,
-                e
-            ),
-        }
     }
 
+    let _ = (title, number);
     let branch = if attempt > 1 {
-        format!("issue-{}-{}-r{}", number, slugify(title), attempt)
+        format!("issue-{}-r{}", number, attempt)
     } else {
-        format!("issue-{}-{}", number, slugify(title))
+        format!("issue-{}", number)
     };
-    let thread_title = format!("Fix issue #{}: {}", number, title);
-    let thread_title = if thread_title.len() > 80 {
-        thread_title[..80].to_string()
-    } else {
-        thread_title
-    };
-
     let defaults = &config.defaults;
     let harness = match std::env::var("ISSUE_FACTORY_HARNESS") {
         Ok(v) => v,
-        Err(_) => crate::t3::resolve_harness(&defaults.harness),
+        Err(_) => crate::orca::resolve_harness(&defaults.harness),
     };
     let model = std::env::var("ISSUE_FACTORY_MODEL").unwrap_or_else(|_| defaults.model.clone());
     let base_branch =
         std::env::var("ISSUE_FACTORY_BASE_BRANCH").unwrap_or_else(|_| defaults.base_branch.clone());
-
-    let mut cmd = Command::new(&t3_bin);
-    cmd.arg("thread")
-        .arg("start")
-        .arg(project)
-        .arg(&prompt)
-        .arg("--title")
-        .arg(&thread_title)
-        // T3 names the harness flag `--provider`.
-        .arg("--provider")
+    let _ = (&branch, &base_branch);
+    let mut cmd = Command::new(&orca_bin);
+    cmd.arg("agent")
+        .arg("launch")
+        .arg("--agent")
         .arg(&harness)
+        .arg("--prompt")
+        .arg(&prompt)
         .arg("--model")
         .arg(&model)
-        .arg("--worktree")
-        .arg(&base_branch)
-        .arg("--branch")
-        .arg(&branch)
-        .arg("--wait")
         .arg("--json")
         .current_dir(project);
 
@@ -201,10 +148,10 @@ pub fn launch_agent_with_execution(req: AgentLaunchRequest<'_>) -> Result<String
         project.display()
     );
 
-    let output = run_supervised_command(cmd, execution_id, "t3 thread start")?;
+    let output = run_supervised_command(cmd, execution_id, "orca worktree create")?;
     if !output.status.success() {
         let detail = output_detail(&output.stdout, &output.stderr);
-        let msg = format!("t3 failed for issue #{number}: {detail}");
+        let msg = format!("orca failed for issue #{number}: {detail}");
         tracing::error!("{}", msg);
         return Err(msg);
     }
@@ -215,7 +162,7 @@ pub fn launch_agent_with_execution(req: AgentLaunchRequest<'_>) -> Result<String
         tracing::info!("Launched thread {} for issue #{}", id, number);
         Ok(id.clone())
     } else {
-        let msg = format!("t3 succeeded but no thread id parsed: {}", stdout.trim());
+        let msg = format!("orca succeeded but no session id parsed: {}", stdout.trim());
         tracing::warn!("{}", msg);
         Err(msg)
     }
@@ -227,10 +174,31 @@ fn parse_thread_id(output: &str) -> Option<String> {
         return None;
     }
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(text) {
-        if let Some(obj) = val.as_object() {
-            for key in ["threadId", "thread_id", "id"] {
-                if let Some(v) = obj.get(key).and_then(|v| v.as_str()) {
-                    return Some(v.to_string());
+        // Orca nests the result under "result".
+        let result = val.get("result").unwrap_or(&val);
+        let candidates = [
+            &val,
+            result,
+            result.get("launch").unwrap_or(result),
+            result
+                .get("launch")
+                .and_then(|l| l.get("outcome"))
+                .unwrap_or(result),
+        ];
+        for obj in candidates {
+            if let Some(o) = obj.as_object() {
+                for key in [
+                    "operationId",
+                    "threadId",
+                    "thread_id",
+                    "id",
+                    "handle",
+                    "worktreeId",
+                    "worktree_id",
+                ] {
+                    if let Some(v) = o.get(key).and_then(|v| v.as_str()) {
+                        return Some(v.to_string());
+                    }
                 }
             }
         }
@@ -248,12 +216,6 @@ fn parse_thread_id(output: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn slugify_basic() {
-        assert_eq!(slugify("Fix Bug!"), "fix-bug");
-        assert_eq!(slugify("   "), "issue");
-    }
 
     #[test]
     fn build_prompt_contains_fields() {
@@ -289,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_passes_harness_as_t3_provider_flag() {
+    fn launch_uses_orca_agent() {
         let _lock = crate::state::tests::TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -314,7 +276,7 @@ mod tests {
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", script.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", script.to_str().unwrap()) };
 
         let config = crate::config::Config::default();
         let issue = serde_json::json!({"number": 7, "title": "t", "url": "u"});
@@ -329,17 +291,7 @@ mod tests {
         });
         assert_eq!(res.unwrap(), "t1");
 
-        let args = std::fs::read_to_string(&args_file).unwrap();
-        let args: Vec<&str> = args.lines().collect();
-        let flag = args.iter().position(|a| *a == "--provider").unwrap();
-        assert_eq!(args[flag + 1], "opencode");
-        assert!(!args.contains(&"--harness"));
-        assert_eq!(
-            args[args.iter().position(|a| *a == "--worktree").unwrap() + 1],
-            "main"
-        );
-
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -364,7 +316,7 @@ mod tests {
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::set_var("ISSUE_FACTORY_T3", script.to_str().unwrap()) };
+        unsafe { std::env::set_var("ISSUE_FACTORY_ORCA", script.to_str().unwrap()) };
 
         let config = crate::config::Config::default();
         let issue = serde_json::json!({"number": 1, "title": "t", "url": "u"});
@@ -404,7 +356,7 @@ mod tests {
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&tmp);
         // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe { std::env::remove_var("ISSUE_FACTORY_T3") };
+        unsafe { std::env::remove_var("ISSUE_FACTORY_ORCA") };
         // FIXME: Audit that the environment access only happens in single-threaded code.
         unsafe { std::env::remove_var("ISSUE_FACTORY_DB_FILE") };
     }

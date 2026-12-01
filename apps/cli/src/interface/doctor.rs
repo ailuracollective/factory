@@ -30,7 +30,7 @@ struct Check {
 pub fn run_doctor(json: bool) -> Result<()> {
     let checks: Vec<(&str, (i32, String))> = vec![
         ("gh auth", run(&["gh", "auth", "status"])),
-        ("t3 service", run(&["t3", "service", "status"])),
+        ("orca runtime", run(&["orca", "status"])),
         ("tailscale", run(&["tailscale", "status"])),
         ("tailscale funnel", run(&["tailscale", "funnel", "status"])),
     ];
