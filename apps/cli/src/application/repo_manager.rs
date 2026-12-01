@@ -49,10 +49,16 @@ pub fn resolve_project_path(
     None
 }
 
-pub fn register_t3(project_path: &std::path::Path) -> bool {
-    let t3_bin = std::env::var("ISSUE_FACTORY_T3").unwrap_or_else(|_| "t3".to_string());
+pub fn register_orca(project_path: &std::path::Path) -> bool {
+    let orca_bin = std::env::var("ISSUE_FACTORY_ORCA").unwrap_or_else(|_| "orca".to_string());
     let (code, output) = run(
-        &[&t3_bin, "project", "add", project_path.to_str().unwrap()],
+        &[
+            &orca_bin,
+            "repo",
+            "add",
+            "--path",
+            project_path.to_str().unwrap(),
+        ],
         None,
     );
     if code == 0 {

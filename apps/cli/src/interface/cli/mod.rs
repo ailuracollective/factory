@@ -3,7 +3,7 @@ use crate::config::{
     load_factory_config, save_config, validate_factory_repo_config,
 };
 use crate::repo_manager::{
-    add_repo, list_repos, register_t3, remove_repo, resolve_project_path, sync_labels,
+    add_repo, list_repos, register_orca, remove_repo, resolve_project_path, sync_labels,
     sync_repo_labels,
 };
 use crate::webhook_manager::create_webhook;
@@ -98,9 +98,9 @@ pub fn repo_add(name_or_path: &str, json: bool) -> Result<()> {
             return Err(e);
         }
     };
-    if !register_t3(std::path::Path::new(&entry.path)) {
+    if !register_orca(std::path::Path::new(&entry.path)) {
         let message = format!(
-            "repo saved, but failed to register it with T3: {}",
+            "repo saved, but failed to register it with Orca: {}",
             entry.path
         );
         if json {
@@ -981,7 +981,7 @@ mod tests;
 
 pub fn harnesses(json: bool) -> Result<()> {
     use crate::interface::output::{OutputEnvelope, OutputMeta, to_json};
-    let installed = crate::t3::harnesses();
+    let installed = crate::orca::harnesses();
     let configured = cached_default_harness();
     if json {
         #[derive(serde::Serialize)]
@@ -1013,7 +1013,7 @@ pub fn harnesses(json: bool) -> Result<()> {
         return Ok(());
     }
     if installed.is_empty() {
-        println!("No installed harnesses found. Start T3 Code once so it can probe them.");
+        println!("No installed harnesses found. Start Orca once so it can probe them.");
         return Ok(());
     }
     let name_w = installed.iter().map(|h| h.name.len()).max().unwrap_or(0);
@@ -1047,13 +1047,13 @@ fn cached_default_harness() -> Option<String> {
     if configured.trim().is_empty() {
         return None;
     }
-    Some(crate::t3::resolve_harness(&configured))
+    Some(crate::orca::resolve_harness(&configured))
 }
 
 pub fn models(harness: &str, json: bool) -> Result<()> {
     use crate::interface::output::{OutputEnvelope, OutputError, OutputMeta, to_json};
-    let name = crate::t3::resolve_harness(harness);
-    let Some(h) = crate::t3::harness(&name) else {
+    let name = crate::orca::resolve_harness(harness);
+    let Some(h) = crate::orca::harness(&name) else {
         if json {
             let env = OutputError::new(
                 "NOT_FOUND",
@@ -1106,9 +1106,12 @@ pub fn models(harness: &str, json: bool) -> Result<()> {
 }
 
 fn available_harnesses() -> String {
-    let names: Vec<String> = crate::t3::harnesses().into_iter().map(|h| h.name).collect();
+    let names: Vec<String> = crate::orca::harnesses()
+        .into_iter()
+        .map(|h| h.name)
+        .collect();
     if names.is_empty() {
-        "none (start T3 Code so it can probe them)".to_string()
+        "none (start Orca so it can probe them)".to_string()
     } else {
         names.join(", ")
     }
@@ -1185,7 +1188,7 @@ pub fn config_get(json: bool) -> Result<()> {
             webhook_bind: String,
         }
         let dto = ConfigDto {
-            harness: crate::t3::resolve_harness(&cfg.defaults.harness),
+            harness: crate::orca::resolve_harness(&cfg.defaults.harness),
             model: cfg.defaults.model.clone(),
             base_branch: cfg.defaults.base_branch.clone(),
             label: cfg.defaults.label.clone(),
@@ -1207,7 +1210,7 @@ pub fn config_get(json: bool) -> Result<()> {
     // Show the harness T3 will actually receive (legacy values resolve).
     println!(
         "harness:  {}",
-        crate::t3::resolve_harness(&cfg.defaults.harness)
+        crate::orca::resolve_harness(&cfg.defaults.harness)
     );
     println!("model:    {}", cfg.defaults.model);
     println!("base_branch: {}", cfg.defaults.base_branch);
@@ -1340,10 +1343,10 @@ pub fn config_set(key: &str, value: &str, global: bool) -> Result<()> {
     let mut cfg = load_config()?;
     match key {
         "harness" => {
-            let installed = crate::t3::harnesses();
+            let installed = crate::orca::harnesses();
             // Validate only when T3 has probed its harnesses; otherwise accept.
             if !installed.is_empty() {
-                let Some(h) = crate::t3::harness(value) else {
+                let Some(h) = crate::orca::harness(value) else {
                     println!(
                         "Unknown harness: {}. Available: {}",
                         value,
@@ -1361,7 +1364,7 @@ pub fn config_set(key: &str, value: &str, global: bool) -> Result<()> {
             }
         }
         "model" => {
-            let harness = crate::t3::harness(&cfg.defaults.harness);
+            let harness = crate::orca::harness(&cfg.defaults.harness);
             if let Some(h) = &harness
                 && !h.models.is_empty()
                 && !h.models.iter().any(|m| m == value)

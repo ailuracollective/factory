@@ -118,7 +118,7 @@ enum AgentAction {
         #[arg(long)]
         json: bool,
     },
-    /// List harnesses installed in T3 Code
+    /// List agents installed in Orca
     Harnesses {
         #[arg(long)]
         json: bool,
